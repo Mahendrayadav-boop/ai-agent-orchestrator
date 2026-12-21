@@ -44,6 +44,8 @@ OpenAI, or a local model means writing one new adapter in `infrastructure`.
 - Tool registry with allow-listing (unknown tools never execute)
 - Safe AST-based calculator — no `eval`, injection-proof
 - Hard max-steps guardrail + conversation memory
+- Input guardrail (empty/oversized/prompt-injection/shell patterns blocked before planning) and output PII redaction
+- `evaluate_run` checks: expected tool used, expected answer text, clean stop
 - Tool failures become observations instead of crashes
 
 ## Tech Stack
@@ -78,8 +80,10 @@ ai-agent-orchestrator/
 │   ├── domain.py          # ToolCall, ToolResult, AgentState
 │   ├── application.py     # ToolRegistry, AgentOrchestrator
 │   ├── infrastructure.py  # Tools + FakePlannerLLM
+│   ├── guardrails.py      # input/output guardrails + eval checks
 │   └── interfaces.py      # CLI composition root
 ├── tests/test_orchestrator.py
+├── tests/test_guardrails.py
 ├── requirements.txt
 └── README.md
 ```
@@ -90,12 +94,35 @@ ai-agent-orchestrator/
 - **Step budget as guardrail** — runaway loops are impossible by construction, not by prompt.
 - **Errors as observations** — the agent sees tool failures and can recover, mirroring real agent runtimes.
 
+## Guardrails & Evaluation
+
+`guardrails.py` runs before and after the loop: input checks reject empty,
+oversized, prompt-injection, and shell-execution tasks (`stopped_reason =
+"guardrail_blocked"`, planner never sees them); output checks redact
+email/phone PII. `evaluate_run(state, expected_tool=..., expected_contains=...)`
+scores a finished run for regression testing.
+
+Demo output (`PYTHONPATH=src python -m agent_orchestrator.interfaces`):
+
+```text
+Task: calculate 128 * 46 + 7
+  step 1: calculator -> 5895
+  Answer: 5895 (final_answer)
+
+Task: weather in Dallas
+  step 1: weather -> Dallas: 72F, clear skies (mock data)
+  Answer: Dallas: 72F, clear skies (mock data) (final_answer)
+
+Memory entries: 3
+```
+
 ## Roadmap
 
 - [ ] Azure OpenAI function-calling planner adapter
 - [ ] Parallel tool calls with timeouts
 - [ ] Persistent memory (Redis / Cosmos DB)
-- [ ] Tracing + eval suite for tool-selection accuracy
+- [x] Guardrails (input/output) + evaluation checks for tool/answer accuracy
+- [ ] Tracing for tool-selection accuracy
 
 ## Author
 
