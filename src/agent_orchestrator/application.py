@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Callable, Protocol
 
 from .domain import AgentState, ToolCall, ToolResult
+from .guardrails import check_input, check_output
 
 ToolFn = Callable[..., str]
 
@@ -43,7 +44,13 @@ class AgentOrchestrator:
         self.memory: list[str] = []
 
     def run(self, task: str) -> AgentState:
-        state = AgentState(task=task)
+        gate = check_input(task)
+        state = AgentState(task=gate.text or task)
+        if not gate.allowed:  # input guardrail: planner never sees it
+            state.answer = f"Blocked by input guardrail: {gate.reason}."
+            state.stopped_reason = "guardrail_blocked"
+            self.memory.append(f"{task} => {state.answer}")
+            return state
         for step in range(1, self._max_steps + 1):
             action = self._planner.next_action(state)
             if isinstance(action, str):
@@ -56,5 +63,6 @@ class AgentOrchestrator:
         else:
             state.stopped_reason = "max_steps_reached"
             state.answer = "Stopped: step budget exhausted."
+        state.answer = check_output(state.answer).text  # PII redaction
         self.memory.append(f"{task} => {state.answer}")
         return state
